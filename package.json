@@ -1,0 +1,23 @@
+{
+  "name": "quickbooks-xero-api-cost-calculator",
+  "version": "1.0.0",
+  "description": "36-month TCO calculator comparing 2026 QuickBooks/Xero metered APIs + Codat/Merge aggregators + in-house Postgres ledger builds vs. Invarent native embedded accounting.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./src/index.mjs",
+  "bin": {
+    "accounting-api-tco": "./bin/cli.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/calculator.test.mjs"
+  },
+  "keywords": [
+    "quickbooks-api",
+    "xero-api",
+    "embedded-accounting",
+    "codat",
+    "vertical-saas",
+    "tco-calculator",
+    "invarent"
+  ]
+}
