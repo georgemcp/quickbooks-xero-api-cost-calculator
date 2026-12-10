@@ -1,12 +1,27 @@
 /**
  * 36-Month & Monthly Embedded Accounting TCO Calculator
- * Compares:
- *   1. External Accounting Sync Stack (QuickBooks CorePlus read metering / Xero 2026 API tiers + Unified Aggregator + Sync Maintenance)
- *   2. In-House Custom Ledger Engineering Build (Staff/Senior engineering build + ongoing close/reconciliation maintenance)
- *   3. Invarent Native Embedded Accounting ($0 reads, $199/mo 60-day First-Live-Tenant bridge -> Launch -> Growth -> Scale volume brackets)
- *
- * Interactive Web Version: https://invarent.com/compare/build-vs-buy-accounting-ledger
+ * Aligned 1:1 with https://invarent.com/compare/build-vs-buy-accounting-ledger
  */
+
+export function computeScaleWriteMeteredBracketSpend(businesses, writesPerBusiness) {
+  const wNorm = Math.min(1, Math.max(0, (writesPerBusiness - 50) / (2500 - 50)));
+  const tier1Rate = 5.5 + 6.5 * wNorm; // $5.50..$12.00/SMB for first 250
+  const tier2Rate = 4.2 + 5.3 * wNorm; // $4.20..$9.50/SMB for 251..1,000
+  const tier3Rate = 3.3 + 4.5 * wNorm; // $3.30..$7.80/SMB for 1,001..2,500
+  const tier4Rate = 3.0 + 4.0 * wNorm; // $3.00..$7.00/SMB for 2,501+
+
+  const tier1Count = Math.min(businesses, 250);
+  const tier2Count = Math.max(0, Math.min(businesses - 250, 750));
+  const tier3Count = Math.max(0, Math.min(businesses - 1000, 1500));
+  const tier4Count = Math.max(0, businesses - 2500);
+
+  return (
+    tier1Count * tier1Rate +
+    tier2Count * tier2Rate +
+    tier3Count * tier3Rate +
+    tier4Count * tier4Rate
+  );
+}
 
 export function estimateInvarentMonthly({
   activeBusinesses,
@@ -19,29 +34,19 @@ export function estimateInvarentMonthly({
     return { plan: "Sandbox", monthlyUsd: 0, effectivePerBusinessUsd: 0, totalWrites };
   }
 
-  // Launch ($499/mo: 5 live businesses, 25,000 writes, +$49/business, +$10/1k writes)
   const launchExtraBiz = Math.max(0, activeBusinesses - 5) * 49;
   const launchExtraWrites = Math.ceil(Math.max(0, totalWrites - 25_000) / 1_000) * 10;
   const launchBase = activeBusinesses === 1 && useFirstTenantBridge ? 199 : 499;
   const launchTotal = launchBase + launchExtraBiz + launchExtraWrites;
 
-  // Growth ($1,499/mo: 25 live businesses, 250,000 writes, +$39/business, +$8/1k writes)
   const growthExtraBiz = Math.max(0, activeBusinesses - 25) * 39;
   const growthExtraWrites = Math.ceil(Math.max(0, totalWrites - 250_000) / 1_000) * 8;
   const growthTotal = 1_499 + growthExtraBiz + growthExtraWrites;
 
-  // Scale (from $4,000/mo: 100 included entities, 1,000,000 writes; high-count SMB brackets 250-10,000+ at $3-$12/active SMB metered primarily by writes)
-  let scaleTotal = 4_000;
-  if (activeBusinesses > 100 && activeBusinesses < 250) {
-    scaleTotal = 4_000 + (activeBusinesses - 100) * 15;
-  } else if (activeBusinesses >= 250) {
-    const bracketPerSmb =
-      activeBusinesses >= 2_500 ? 4 : activeBusinesses >= 1_000 ? 6 : 9;
-    scaleTotal = Math.max(4_000, activeBusinesses * bracketPerSmb);
-  }
-  if (totalWrites > 1_000_000) {
-    scaleTotal += Math.ceil((totalWrites - 1_000_000) / 1_000) * 5;
-  }
+  const scaleBracketRaw = Math.round(
+    computeScaleWriteMeteredBracketSpend(activeBusinesses, writesPerBusinessPerMonth),
+  );
+  const scaleTotal = Math.max(4_000, scaleBracketRaw);
 
   const candidates = [
     {
@@ -69,29 +74,33 @@ export function compareThreeYearTco({
   writesPerBusinessPerMonth = 400,
   readsPerBusinessPerMonth = 10_000,
   useAggregator = true,
-  aggregatorPerOrgUsd = 45,
 }) {
   const totalReads = activeBusinesses * readsPerBusinessPerMonth;
-
-  // 1. External QBO/Xero Partner API metering + Unified Aggregator + 0.5 FTE sync maintenance ($9,000/mo)
-  const partnerReadMeterUsd =
-    totalReads <= 500_000
-      ? 300
-      : totalReads <= 2_500_000
-        ? 1_200
-        : Math.min(4_500, 1_200 + Math.ceil((totalReads - 2_500_000) / 1_000_000) * 650);
-  const aggregatorUsd = useAggregator ? activeBusinesses * aggregatorPerOrgUsd : 0;
-  const syncMaintenanceEngineeringUsd = activeBusinesses >= 25 ? 8_500 : 3_500;
+  const aggregatorUsd = useAggregator
+    ? 750 +
+      Math.min(activeBusinesses, 100) * 14 +
+      Math.max(0, Math.min(activeBusinesses - 100, 900)) * 9 +
+      Math.max(0, activeBusinesses - 1000) * 6
+    : 0;
+  const partnerReadMeterUsd = Math.round(
+    Math.ceil(Math.max(0, totalReads - 50_000) / 1000) * 0.35,
+  );
+  const syncMaintenanceEngineeringUsd = Math.round(
+    3200 + Math.min(activeBusinesses * 2.5, 11_800),
+  );
   const externalSyncMonthlyUsd =
     partnerReadMeterUsd + aggregatorUsd + syncMaintenanceEngineeringUsd;
   const externalSync36MoUsd = externalSyncMonthlyUsd * 36;
 
-  // 2. In-House Custom GAAP Ledger Build (1.5-2.5 FTE build Year 1 + 1 FTE maintenance Years 2-3 + audit/infra)
-  const inHouseYear1Usd = 380_000;
-  const inHouseYears2To3Usd = 220_000 * 2;
-  const inHouse36MoUsd = inHouseYear1Usd + inHouseYears2To3Usd;
+  const inHouseMonthlyUsd =
+    13_000 +
+    Math.round(
+      Math.sqrt(activeBusinesses) * 280 +
+        ((activeBusinesses * writesPerBusinessPerMonth) / 100_000) * 180 +
+        (totalReads / 5_000_000) * 120,
+    );
+  const inHouse36MoUsd = inHouseMonthlyUsd * 36;
 
-  // 3. Invarent Native Embedded Accounting ($0 read metering)
   const invarentSteady = estimateInvarentMonthly({
     activeBusinesses,
     writesPerBusinessPerMonth,
@@ -114,7 +123,7 @@ export function compareThreeYearTco({
       note: "Excludes separate $35-$235/mo QuickBooks/Xero subscriptions your end customers still pay.",
     },
     inHouseCustomBuild: {
-      monthlyEquivalentUsd: Math.round(inHouse36MoUsd / 36),
+      monthlyEquivalentUsd: inHouseMonthlyUsd,
       threeYearUsd: inHouse36MoUsd,
     },
     invarentEmbedded: {
